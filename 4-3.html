@@ -77,9 +77,15 @@ blockquote{margin:1em 0;padding:.2em 1em;border-left:3px solid var(--line);color
   var enc = new TextEncoder(), dec = new TextDecoder();
   var KEY = 'akoza_pw';
   function b64(s) { return Uint8Array.from(atob(s), function (c) { return c.charCodeAt(0); }); }
-  function getPws() { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch (e) { return []; } }
-  function savePw(pw) { try { var a = getPws().filter(function (x) { return x !== pw; }); a.unshift(pw); localStorage.setItem(KEY, JSON.stringify(a.slice(0, 5))); } catch (e) {} }
-  function clearPws() { try { localStorage.removeItem(KEY); } catch (e) {} }
+  // パスワードそのものは保存しない。前の版が localStorage に残したパスワードは消す。
+  // 残すのは「どの段階まで入れたか」の印（数字）だけで、窓を閉じると消える sessionStorage に置く。
+  var MARK = 'akoza_tier';
+  try { localStorage.removeItem(KEY); } catch (e) {}
+  function getTier() { try { return Number(sessionStorage.getItem(MARK)) || 0; } catch (e) { return 0; } }
+  function setTier(t) { try { sessionStorage.setItem(MARK, String(t)); } catch (e) {} }
+  function getPws() { return []; }
+  function savePw(pw) {}
+  function clearPws() { try { sessionStorage.removeItem(MARK); localStorage.removeItem(KEY); } catch (e) {} }
 
   async function derive(pw, salt, iter) {
     var base = await crypto.subtle.importKey('raw', enc.encode(pw), 'PBKDF2', false, ['deriveKey']);
@@ -128,7 +134,7 @@ blockquote{margin:1em 0;padding:.2em 1em;border-left:3px solid var(--line);color
       }
       return false;
     }
-    tryAll(getPws());
+    if (getTier() > 0) msg.textContent = '安全のため、パスワードは保存していません。このページを開くには、もう一度入れてください。';
     form.addEventListener('submit', async function (e) {
       e.preventDefault();
       msg.textContent = '確認しています…';
@@ -159,13 +165,13 @@ blockquote{margin:1em 0;padding:.2em 1em;border-left:3px solid var(--line);color
       }
       return best;
     }
-    tryAll(getPws()).then(apply);
+    apply(getTier());
     form.addEventListener('submit', async function (e) {
       e.preventDefault();
       msg.textContent = '確認しています…';
       var pw = input.value.trim();
       var t = await checkTier(pw, checks);
-      if (t > 0) { savePw(pw); input.value = ''; var all = await tryAll(getPws()); apply(all); msg.textContent = '開きました。見られる章に鍵がなくなっています。'; }
+      if (t > 0) { var all = Math.max(t, getTier()); setTier(all); input.value = ''; apply(all); msg.textContent = '開きました。見られる章に鍵がなくなっています。'; }
       else { msg.textContent = 'このパスワードでは開けません。入力のまちがいかもしれません。'; }
     });
     logout.addEventListener('click', function () { clearPws(); apply(0); msg.textContent = 'ログアウトしました。'; });
